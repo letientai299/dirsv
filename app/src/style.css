@@ -966,6 +966,37 @@ pre {
   min-width: 0;
 }
 
+.markdown-body .task-list-item input[type="checkbox"] {
+  appearance: none;
+  display: inline-block;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 0.45em;
+  vertical-align: -0.15em;
+  border: 2px solid var(--text-dim);
+  border-radius: 4px;
+  background: var(--bg);
+  opacity: 1;
+}
+
+.markdown-body .task-list-item input[type="checkbox"]:checked {
+  border-color: light-dark(#1a7f37, #238636);
+  background: light-dark(#1a7f37, #238636);
+}
+
+.markdown-body .task-list-item input[type="checkbox"]:checked::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 9px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, calc(-50% - 1px)) rotate(45deg);
+}
+
 /*
  * github-markdown.css puts dark/light vars inside @media (prefers-color-scheme)
  * blocks. When the user explicitly sets data-theme on :root to override OS
