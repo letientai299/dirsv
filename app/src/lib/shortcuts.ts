@@ -41,6 +41,13 @@ export const toggleLayoutMode: ShortcutDef = {
   match: (e) => e.code === "KeyW" && e.altKey,
 }
 
+export const toggleToc: ShortcutDef = {
+  keys: "Alt+B",
+  description: "Toggle table of contents",
+  match: (e) =>
+    e.code === "KeyB" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey,
+}
+
 export const focusSidebarContent: ShortcutDef = {
   keys: "Ctrl+E",
   description: "Focus sidebar / content",

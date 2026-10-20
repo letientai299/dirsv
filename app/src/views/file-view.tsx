@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX, RefObject } from "preact"
 import { lazy, Suspense } from "preact/compat"
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { AppFooter } from "../components/app-footer"
+import { TocToggle } from "../components/toc-toggle"
 import { LayoutModeToggle, Toolbar } from "../components/toolbar"
 import type { DirEntry, RawResult } from "../lib/api"
 import {
@@ -22,6 +23,7 @@ import {
   listNavShortcuts,
   toggleLayoutMode,
   toggleSidebar,
+  toggleToc,
 } from "../lib/shortcuts"
 import { useAbortEffect } from "../lib/use-abort-effect"
 import { useListKeys } from "../lib/use-list-keys"
@@ -640,7 +642,12 @@ export function FileView({ path }: Props) {
 
   const sidebarToggleBtn = (
     <>
-      {isMarkdown ? <LayoutModeToggle /> : null}
+      {isMarkdown ? (
+        <>
+          <LayoutModeToggle />
+          <TocToggle />
+        </>
+      ) : null}
       <button
         type="button"
         class="theme-toggle"
@@ -661,7 +668,7 @@ export function FileView({ path }: Props) {
         shortcuts={[
           ...shortcutDefs,
           ...listNavShortcuts,
-          ...(isMarkdown ? [toggleLayoutMode] : []),
+          ...(isMarkdown ? [toggleLayoutMode, toggleToc] : []),
         ]}
         actions={sidebarToggleBtn}
       />

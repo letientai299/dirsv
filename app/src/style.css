@@ -1134,6 +1134,14 @@ pre {
 
 /* ---------- TOC sidebar ---------- */
 
+:root[data-toc-visible="false"] .md-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:where([data-toc-visible="false"]) .toc {
+  display: none;
+}
+
 .toc {
   position: sticky;
   top: 16px;
@@ -1526,6 +1534,13 @@ html.focus-lock {
 
   .toc {
     display: none;
+  }
+
+  :where([data-toc-visible="true"]) .toc {
+    display: block;
+    position: static;
+    grid-row: 1;
+    max-height: 40vh;
   }
 }
 
