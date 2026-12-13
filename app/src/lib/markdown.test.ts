@@ -70,4 +70,14 @@ describe("markdown source fidelity", () => {
       ])
     })
   })
+
+  it.each(["tsp", "typespec"])("highlights %s fenced blocks", async (lang) => {
+    const result = await renderMarkdownHighlighted(
+      `\`\`\`${lang}\nmodel Pet { name: string; }\n\`\`\``,
+    )
+    const doc = new DOMParser().parseFromString(result.html, "text/html")
+    const pre = doc.querySelector("pre.shiki")
+    expect(pre).not.toBeNull()
+    expect(pre?.querySelectorAll("span").length).toBeGreaterThan(1)
+  })
 })

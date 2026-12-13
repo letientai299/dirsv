@@ -39,6 +39,8 @@ describe("langFromPath", () => {
     ["/src/CMakeLists.txt", "cmake"],
     ["/cmake/toolchain.cmake", "cmake"],
     ["/docs/paper.typ", "typst"],
+    ["/api/main.tsp", "typespec"],
+    ["/api/MAIN.TSP", "typespec"],
   ]
 
   it.each(cases)("maps %s to %s", (path, expected) => {

@@ -168,6 +168,7 @@ const extMap: Record<string, string> = {
   proto: "protobuf",
   graphql: "graphql",
   gql: "graphql",
+  tsp: "typespec",
 
   // SQL
   sql: "sql",

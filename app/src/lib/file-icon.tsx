@@ -133,6 +133,7 @@ import svgEmacs from "../assets/icons/Emacs.svg?raw"
 import svgGraphViz from "../assets/icons/GraphViz.svg?raw"
 import vendorJsonnet from "../assets/icons/jsonnet.svg"
 import svgScheme from "../assets/icons/Scheme.svg?raw"
+import vendorTypespec from "../assets/icons/typespec.svg"
 import vendorVyper from "../assets/icons/vyper.svg"
 import { langFromPath } from "./lang"
 import { IMAGE_EXTS, VIDEO_EXTS } from "./media-types"
@@ -295,6 +296,7 @@ const EXT_ICON: Record<string, string> = {
   d2: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23007AD6'%3E%3Ctext x='1' y='13' font-size='13' font-weight='700' font-family='system-ui,sans-serif'%3ED2%3C/text%3E%3C/svg%3E",
   // Material-icon-theme
   proto: matProto,
+  tsp: vendorTypespec,
   http: matHttp,
   pug: matPug,
   jade: matPug,
@@ -426,6 +428,7 @@ const NAME_ICON: Record<string, string> = {
   "go.mod": diGo,
   "go.sum": diGo,
   "tsconfig.json": diTypescript,
+  "tspconfig.yaml": vendorTypespec,
   "biome.json": siBiome,
   "biome.jsonc": siBiome,
   "bun.lock": siBun,

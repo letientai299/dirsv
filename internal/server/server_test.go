@@ -246,6 +246,8 @@ func TestRawSourceMappings(t *testing.T) {
 		"vector.ipp",
 		"vector.tpp",
 		"types.pyi",
+		"main.tsp",
+		"main.TSP",
 	}
 	for _, name := range names {
 		if err := os.WriteFile(
