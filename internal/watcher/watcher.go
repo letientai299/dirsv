@@ -77,6 +77,7 @@ type Watcher struct {
 	root           string
 	osRoot         *os.Root
 	debug          bool
+	followSymlinks bool
 	originPatterns []string
 	fsw            *fsnotify.Watcher
 	done           chan struct{}
@@ -109,6 +110,12 @@ func Debug(w *Watcher) { w.debug = true }
 func WithOriginPatterns(patterns ...string) Option {
 	return func(w *Watcher) { w.originPatterns = patterns }
 }
+
+// WithFollowSymlinks makes the watcher descend into and watch directories
+// reached through symlinks that escape the root, so files previewed via an
+// escaping symlink still get live-reload events. See server.WithFollowSymlinks
+// for the security implications — enable only for trusted, local use.
+func WithFollowSymlinks(w *Watcher) { w.followSymlinks = true }
 
 func (w *Watcher) logf(format string, args ...any) {
 	if w.debug {
@@ -229,10 +236,10 @@ func (w *Watcher) reconcileWatches() {
 		if target == "" {
 			target = "."
 		}
-		info, err := w.osRoot.Stat(target)
+		info, err := w.statRel(target)
 		for errors.Is(err, fs.ErrNotExist) && target != "." {
 			target = path.Dir(target)
-			info, err = w.osRoot.Stat(target)
+			info, err = w.statRel(target)
 		}
 		if err != nil {
 			continue
@@ -240,34 +247,7 @@ func (w *Watcher) reconcileWatches() {
 		if !info.IsDir() {
 			target = path.Dir(target)
 		}
-		_ = fs.WalkDir(
-			w.osRoot.FS(),
-			target,
-			func(p string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return fs.SkipDir
-				}
-				select {
-				case <-w.done:
-					return fs.SkipAll
-				default:
-				}
-				if len(w.watchRequests) > 0 {
-					return fs.SkipAll
-				}
-				if !d.IsDir() {
-					return nil
-				}
-				if p != target && shouldSkipDir(d.Name()) {
-					return fs.SkipDir
-				}
-				if _, exists := desired[p]; exists {
-					return fs.SkipDir
-				}
-				desired[p] = struct{}{}
-				return nil
-			},
-		)
+		w.collectDirs(target, desired)
 	}
 	// Serialize installation with subscriber updates.
 	w.mu.RLock()
@@ -317,6 +297,119 @@ func (w *Watcher) reconcileWatches() {
 		}
 	}
 	w.cacheMu.Unlock()
+}
+
+// statRel stats a slash path relative to root, following symlinks that escape
+// the root only when followSymlinks is set (otherwise the os.Root sandbox
+// rejects them).
+func (w *Watcher) statRel(rel string) (os.FileInfo, error) {
+	if w.followSymlinks {
+		return os.Stat(filepath.Join(w.root, filepath.FromSlash(rel)))
+	}
+	return w.osRoot.Stat(rel)
+}
+
+// openRel opens a slash path relative to root (see statRel for symlink policy).
+func (w *Watcher) openRel(rel string) (*os.File, error) {
+	if w.followSymlinks {
+		return os.Open(filepath.Join(w.root, filepath.FromSlash(rel)))
+	}
+	return w.osRoot.Open(filepath.FromSlash(rel))
+}
+
+// collectDirs records every watchable directory in the subtree at target (a
+// slash path relative to root) into desired, keyed by slash path relative to
+// root. In follow mode it descends through directory symlinks; otherwise it
+// stays inside the os.Root sandbox.
+func (w *Watcher) collectDirs(target string, desired map[string]struct{}) {
+	if w.followSymlinks {
+		abs := filepath.Join(w.root, filepath.FromSlash(target))
+		w.collectDirsFollow(abs, desired, make(map[string]struct{}))
+		return
+	}
+	_ = fs.WalkDir(
+		w.osRoot.FS(),
+		target,
+		func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return fs.SkipDir
+			}
+			select {
+			case <-w.done:
+				return fs.SkipAll
+			default:
+			}
+			if len(w.watchRequests) > 0 {
+				return fs.SkipAll
+			}
+			if !d.IsDir() {
+				return nil
+			}
+			if p != target && shouldSkipDir(d.Name()) {
+				return fs.SkipDir
+			}
+			if _, exists := desired[p]; exists {
+				return fs.SkipDir
+			}
+			desired[p] = struct{}{}
+			return nil
+		},
+	)
+}
+
+// collectDirsFollow is the symlink-following variant of collectDirs. absDir is
+// an absolute path that may traverse escaping symlinks; visited holds resolved
+// real paths to break symlink cycles.
+func (w *Watcher) collectDirsFollow(
+	absDir string,
+	desired, visited map[string]struct{},
+) {
+	select {
+	case <-w.done:
+		return
+	default:
+	}
+	if len(w.watchRequests) > 0 {
+		return
+	}
+	rel, err := filepath.Rel(w.root, absDir)
+	if err != nil {
+		return
+	}
+	relSlash := filepath.ToSlash(rel)
+	if _, exists := desired[relSlash]; exists {
+		return
+	}
+	resolved, err := filepath.EvalSymlinks(absDir)
+	if err != nil {
+		return
+	}
+	// Record this logical directory for watching first, then use the resolved
+	// real path to break symlink cycles without re-walking shared subtrees. A
+	// distinct logical path aliasing an already-visited real dir still gets
+	// watched; only re-descent into it is skipped.
+	desired[relSlash] = struct{}{}
+	if _, seen := visited[resolved]; seen {
+		return
+	}
+	visited[resolved] = struct{}{}
+
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if shouldSkipDir(name) {
+			continue
+		}
+		child := filepath.Join(absDir, name)
+		info, statErr := os.Stat(child) // follows symlinks
+		if statErr != nil || !info.IsDir() {
+			continue
+		}
+		w.collectDirsFollow(child, desired, visited)
+	}
 }
 
 func (w *Watcher) changeLoop() {
@@ -549,7 +642,7 @@ func (w *Watcher) processChange(ev Event) {
 // On any failure (stat, read, binary, too large) it returns silently —
 // the event is sent without changedLines.
 func (w *Watcher) enrichChangedLines(ev *Event) {
-	f, err := w.osRoot.Open(filepath.FromSlash(ev.Path))
+	f, err := w.openRel(ev.Path)
 	if err != nil {
 		return
 	}

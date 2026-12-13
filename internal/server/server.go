@@ -78,6 +78,7 @@ type Server struct {
 	editorCallback func(EditorEvent)
 	mux            *http.ServeMux
 	osRoot         *os.Root
+	followSymlinks bool // follow symlinks that escape the root (opt-in)
 }
 
 // Option configures a Server.
@@ -111,6 +112,19 @@ func WithAllowedHosts(hosts ...string) Option {
 // is received on POST /api/editor or GET /api/editor/ws.
 func WithEditorCallback(fn func(EditorEvent)) Option {
 	return func(s *Server) { s.editorCallback = fn }
+}
+
+// WithFollowSymlinks relaxes the symlink-escape containment so files reached
+// through symlinks that point outside the root are served. The request path
+// is still cleaned lexically (no "../" traversal), but symlinks in the tree
+// are followed by the OS as a normal file server would.
+//
+// This disables a security boundary (see the os.Root sandbox in New) and MUST
+// only be enabled for trusted, local use. It exists so editors can preview
+// files reached via an escaping symlink (e.g. a worktree's symlinked subdir)
+// while keeping the whole root served.
+func WithFollowSymlinks() Option {
+	return func(s *Server) { s.followSymlinks = true }
 }
 
 // New creates a Server rooted at the given filesystem path.
@@ -345,6 +359,12 @@ var textMIME = map[string]string{
 }
 
 // resolvePath opens within the serving root.
+//
+// By default it uses the os.Root sandbox, which refuses to traverse symlinks
+// that escape the root. When followSymlinks is set, it opens the lexically
+// cleaned path directly (os.Open), which follows symlinks like a normal file
+// server. The leading path.Clean strips any "../" so the request itself can
+// never escape; only in-tree symlinks are followed.
 func (s *Server) resolvePath(
 	reqPath string,
 ) (*os.File, os.FileInfo, error) {
@@ -352,7 +372,13 @@ func (s *Server) resolvePath(
 	if cleaned == "" {
 		cleaned = "."
 	}
-	f, err := s.osRoot.Open(filepath.FromSlash(cleaned))
+	var f *os.File
+	var err error
+	if s.followSymlinks {
+		f, err = os.Open(filepath.Join(s.root, filepath.FromSlash(cleaned)))
+	} else {
+		f, err = s.osRoot.Open(filepath.FromSlash(cleaned))
+	}
 	if err != nil {
 		return nil, nil, err
 	}

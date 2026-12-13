@@ -53,6 +53,12 @@ func main() {
 		false,
 		"trust proxy headers (CF-Connecting-IP, X-Real-IP, X-Forwarded-For) for rate limiting",
 	)
+	followSymlinks := flag.Bool(
+		"follow-symlinks",
+		false,
+		"serve and watch files reached through symlinks that escape the root "+
+			"(disables symlink-escape protection; trusted local use only)",
+	)
 	_ = flag.CommandLine.MarkHidden("dev")
 
 	flag.Usage = func() {
@@ -131,6 +137,9 @@ func main() {
 	if *debug {
 		watcherOpts = append(watcherOpts, watcher.Debug)
 	}
+	if *followSymlinks {
+		watcherOpts = append(watcherOpts, watcher.WithFollowSymlinks)
+	}
 	watcherOpts = append(watcherOpts,
 		watcher.WithOriginPatterns(originPatternsFor(*host)...))
 	w, err := watcher.New(root, watcherOpts...)
@@ -148,6 +157,9 @@ func main() {
 	var opts []server.Option
 	if singleFile != "" {
 		opts = append(opts, server.WithSingleFile(singleFile))
+	}
+	if *followSymlinks {
+		opts = append(opts, server.WithFollowSymlinks())
 	}
 	opts = append(opts,
 		server.WithHighlightMs(*highlightMs),
@@ -204,6 +216,11 @@ func main() {
 		fmt.Fprintln(os.Stderr,
 			"WARNING: binding to a non-localhost address exposes all files "+
 				"in the served directory to the network without authentication.")
+	}
+	if *followSymlinks {
+		fmt.Fprintln(os.Stderr,
+			"WARNING: --follow-symlinks serves files through symlinks that "+
+				"escape the root; the symlink-escape protection is disabled.")
 	}
 
 	if !*noOpen {
