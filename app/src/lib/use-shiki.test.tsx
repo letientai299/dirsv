@@ -5,6 +5,11 @@ import { afterEach, expect, it, vi } from "vitest"
 import { useShiki } from "./use-shiki"
 
 vi.mock("shiki", () => ({ codeToHtml: vi.fn() }))
+
+function Preview({ content }: { content: string }) {
+  const html = useShiki(content, "text")
+  return <div>{html ?? content}</div>
+}
 const host = document.createElement("div")
 afterEach(async () => {
   await act(() => render(null, host))
@@ -13,10 +18,6 @@ afterEach(async () => {
 })
 
 it("falls back to current content after highlighting fails", async () => {
-  function Preview({ content }: { content: string }) {
-    const html = useShiki(content, "text")
-    return <div>{html ?? content}</div>
-  }
   vi.useFakeTimers()
   vi.mocked(codeToHtml)
     .mockResolvedValueOnce("highlighted first")

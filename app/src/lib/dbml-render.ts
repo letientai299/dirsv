@@ -23,8 +23,7 @@ export async function renderDbml(source: string): Promise<string> {
 type DbmlJob = { el: HTMLElement; source: string }
 
 type RenderResult =
-  | { el: HTMLElement; ok: true; svg: string }
-  | { el: HTMLElement; ok: false }
+  { el: HTMLElement; ok: true; svg: string } | { el: HTMLElement; ok: false }
 
 function renderJobBatch(
   run: (source: string, format: "dot") => string,

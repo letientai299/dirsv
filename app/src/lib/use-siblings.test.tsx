@@ -11,6 +11,10 @@ vi.mock("./use-ws", () => ({
   isFileEvent: (event: { type: string }) =>
     ["change", "create", "delete", "rename", "refresh"].includes(event.type),
 }))
+
+function Siblings() {
+  return <div>{JSON.stringify(useSiblings("/"))}</div>
+}
 const host = document.createElement("div")
 afterEach(async () => {
   await act(() => render(null, host))
@@ -18,9 +22,6 @@ afterEach(async () => {
 })
 
 it("ignores editor events and discards older directory responses", async () => {
-  function Siblings() {
-    return <div>{JSON.stringify(useSiblings("/"))}</div>
-  }
   const browseMock = vi.mocked(browse)
   browseMock.mockResolvedValueOnce({ type: "dir", entries: [] })
   await act(async () => {

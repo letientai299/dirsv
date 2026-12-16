@@ -1,4 +1,4 @@
-import { bench, describe } from "vitest"
+import { describe, test } from "vitest"
 import { renderMarkdown, renderMarkdownHighlighted } from "./markdown"
 
 const prose = Array.from(
@@ -8,8 +8,10 @@ const prose = Array.from(
 ).join("\n")
 
 describe("Markdown workloads", () => {
-  bench("render 100 prose sections", async () => {
-    const result = await renderMarkdown(prose)
-    if (result.needsHighlight) await renderMarkdownHighlighted(prose)
+  test("render 100 prose sections", async ({ bench }) => {
+    await bench("render 100 prose sections", async () => {
+      const result = await renderMarkdown(prose)
+      if (result.needsHighlight) await renderMarkdownHighlighted(prose)
+    }).run()
   })
 })

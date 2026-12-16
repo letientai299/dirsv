@@ -6,7 +6,7 @@ import { useEffect } from "preact/hooks"
  * Supports arrows, j/k, Home/End, Enter/l to activate.
  */
 export function useListKeys(
-  containerRef: RefObject<HTMLElement>,
+  containerRef: RefObject<HTMLElement | null>,
   itemSelector: string,
 ): void {
   useEffect(() => {

@@ -100,7 +100,7 @@ function handleAdmonition(directive: ContainerDirective, name: string) {
   const data = ensureData(directive)
   data.hName = "div"
   data.hProperties = {
-    className: `markdown-alert markdown-alert-${name}`,
+    className: ["markdown-alert", `markdown-alert-${name}`],
     dir: "auto",
   }
 
@@ -121,7 +121,7 @@ function handleAdmonition(directive: ContainerDirective, name: string) {
   }
   const titlePara: Paragraph = {
     type: "paragraph",
-    data: { hProperties: { className: "markdown-alert-title" } },
+    data: { hProperties: { className: ["markdown-alert-title"] } },
     children: [titleText],
   }
 
@@ -159,7 +159,7 @@ function handleUnknown(directive: Directive, name: string) {
   const isInline = directive.type === "textDirective"
   data.hName = isInline ? "span" : "div"
   data.hProperties = {
-    className: `directive directive-${name}`,
+    className: ["directive", `directive-${name}`],
   }
 }
 

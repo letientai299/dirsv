@@ -4,6 +4,15 @@ import { afterEach, expect, it, vi } from "vitest"
 import { clearCache, getCached, prefetch } from "./content-cache"
 import { isFileEvent, matchesPath, useWS, type WsEvent } from "./use-ws"
 
+function Subscriber({
+  onEvent: callback,
+}: {
+  onEvent: (event: WsEvent) => void
+}) {
+  useWS(".", callback)
+  return null
+}
+
 class Socket {
   static OPEN = 1
   static instances: Socket[] = []
@@ -34,14 +43,6 @@ afterEach(async () => {
 })
 
 it("invalidates before batching root events and refreshes on reconnect", async () => {
-  function Subscriber({
-    onEvent: callback,
-  }: {
-    onEvent: (event: WsEvent) => void
-  }) {
-    useWS(".", callback)
-    return null
-  }
   vi.useFakeTimers()
   vi.stubGlobal("WebSocket", Socket)
   vi.stubGlobal(

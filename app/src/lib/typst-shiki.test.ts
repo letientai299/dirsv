@@ -1,11 +1,10 @@
 import { createHighlighter } from "shiki"
 import { describe, expect, it } from "vitest"
-import { typstGrammar } from "./typst-shiki"
 
-describe("typstGrammar", () => {
+describe("typst grammar", () => {
   it("resumes highlighting after raw blocks", async () => {
     const highlighter = await createHighlighter({
-      langs: [typstGrammar()],
+      langs: ["typst"],
       themes: ["github-light"],
     })
     const source = [

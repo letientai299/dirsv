@@ -1,4 +1,4 @@
-import type { JSX } from "preact"
+import type { TargetedInputEvent } from "preact"
 import { useCallback } from "preact/hooks"
 
 interface Props {
@@ -21,7 +21,7 @@ export function JsonToolbar({
   treeDisabled,
 }: Props) {
   const onFilterInput = useCallback(
-    (e: JSX.TargetedInputEvent<HTMLInputElement>) => {
+    (e: TargetedInputEvent<HTMLInputElement>) => {
       onFilterChange((e.target as HTMLInputElement).value)
     },
     [onFilterChange],

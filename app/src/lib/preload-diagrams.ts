@@ -7,7 +7,7 @@
 
 const DIAGRAM_IMPORTS: Record<string, () => Promise<unknown>> = {
   mermaid: () => import("mermaid"),
-  d2: () => import("@terrastruct/d2"),
+  d2: () => import("@d2lang/d2"),
   graphviz: () => import("@hpcc-js/wasm-graphviz"),
   dot: () => import("@hpcc-js/wasm-graphviz"),
   dbml: () =>

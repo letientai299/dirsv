@@ -1,18 +1,8 @@
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue }
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
 export type JsonType =
-  | "string"
-  | "number"
-  | "boolean"
-  | "null"
-  | "object"
-  | "array"
+  "string" | "number" | "boolean" | "null" | "object" | "array"
 
 export interface JsonNodeInfo {
   path: string

@@ -1,4 +1,9 @@
-import type { JSX } from "preact"
+import type {
+  JSX,
+  TargetedInputEvent,
+  TargetedKeyboardEvent,
+  TargetedMouseEvent,
+} from "preact"
 import { Fragment } from "preact"
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { browse } from "../lib/api"
@@ -78,14 +83,11 @@ function Breadcrumbs({
   path: string
   onEditLast: () => void
 }) {
-  const onNavClick = useCallback(
-    (e: JSX.TargetedMouseEvent<HTMLAnchorElement>) => {
-      e.preventDefault()
-      const href = e.currentTarget.getAttribute("href")
-      if (href) navigate(decodeURIComponent(href))
-    },
-    [],
-  )
+  const onNavClick = useCallback((e: TargetedMouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault()
+    const href = e.currentTarget.getAttribute("href")
+    if (href) navigate(decodeURIComponent(href))
+  }, [])
 
   const editProps = {
     role: "button" as const,
@@ -200,19 +202,19 @@ function PathBar({
   )
 
   const onContainerClick = useCallback(
-    (e: JSX.TargetedMouseEvent<HTMLDivElement>) => {
+    (e: TargetedMouseEvent<HTMLDivElement>) => {
       if (e.target === e.currentTarget) activate()
     },
     [activate],
   )
 
-  const onInput = useCallback((e: JSX.TargetedInputEvent<HTMLInputElement>) => {
+  const onInput = useCallback((e: TargetedInputEvent<HTMLInputElement>) => {
     setError(false)
     setDraft((e.target as HTMLInputElement).value)
   }, [])
 
   const onKeyDown = useCallback(
-    (e: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
+    (e: TargetedKeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Enter") void commit((e.target as HTMLInputElement).value)
       else if (e.key === "Escape") cancel()
       else if (focusPath.match(e)) {

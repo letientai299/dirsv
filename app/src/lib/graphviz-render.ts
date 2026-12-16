@@ -24,8 +24,7 @@ function collectJobs(
 }
 
 type RenderResult =
-  | { el: HTMLElement; ok: true; svg: string }
-  | { el: HTMLElement; ok: false }
+  { el: HTMLElement; ok: true; svg: string } | { el: HTMLElement; ok: false }
 
 function renderJobBatch(
   graphviz: { dot: (source: string) => string },

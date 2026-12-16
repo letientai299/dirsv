@@ -4,6 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { useModalKeys } from "../lib/use-keys"
 import { TocToggle } from "./toc-toggle"
 
+function Modal({ onKey }: { onKey: (event: KeyboardEvent) => void }) {
+  useModalKeys(onKey)
+  return null
+}
+
 let host: HTMLDivElement
 
 beforeEach(() => {
@@ -141,15 +146,11 @@ it("moves focus out of the hidden table of contents", async () => {
 
 it("ignores the shortcut while a modal is open", async () => {
   const onKey = vi.fn()
-  function Modal() {
-    useModalKeys(onKey)
-    return null
-  }
   await act(() =>
     render(
       <>
         <TocToggle />
-        <Modal />
+        <Modal onKey={onKey} />
       </>,
       host,
     ),

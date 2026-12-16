@@ -9,6 +9,7 @@ export default defineConfig({
   plugins: [preact()],
   test: {
     environment: "jsdom",
+    setupFiles: ["./src/__tests__/setup.mjs"],
   },
   server: {
     proxy: {

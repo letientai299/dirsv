@@ -1,4 +1,9 @@
-import type { ComponentChildren, JSX, RefObject } from "preact"
+import type {
+  ComponentChildren,
+  JSX,
+  RefObject,
+  TargetedMouseEvent,
+} from "preact"
 import { lazy, Suspense } from "preact/compat"
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { AppFooter } from "../components/app-footer"
@@ -275,12 +280,12 @@ const fileShortcutBindings = (
 
 interface FileSidebarProps {
   width: number
-  sidebarRef: RefObject<HTMLElement>
+  sidebarRef: RefObject<HTMLElement | null>
   parentDir: string
   siblings: DirEntry[]
   currentName: string
   siblingHref: (name: string) => string
-  onNavClick: (e: JSX.TargetedMouseEvent<HTMLAnchorElement>) => void
+  onNavClick: (e: TargetedMouseEvent<HTMLAnchorElement>) => void
 }
 
 /** Sibling-file list shown alongside the current file. */
@@ -350,7 +355,7 @@ function SiblingNavLink({
   entry: DirEntry
   rel: string
   href: string
-  onNavClick: (e: JSX.TargetedMouseEvent<HTMLAnchorElement>) => void
+  onNavClick: (e: TargetedMouseEvent<HTMLAnchorElement>) => void
   children: ComponentChildren
 }) {
   return (
@@ -599,14 +604,11 @@ export function FileView({ path }: Props) {
 
   // Stable SPA-navigation handler for anchor links: reads the target's own
   // href attribute so it stays reference-stable across renders and rows.
-  const onNavClick = useCallback(
-    (e: JSX.TargetedMouseEvent<HTMLAnchorElement>) => {
-      e.preventDefault()
-      const href = e.currentTarget.getAttribute("href")
-      if (href) navigate(decodeURIComponent(href))
-    },
-    [],
-  )
+  const onNavClick = useCallback((e: TargetedMouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault()
+    const href = e.currentTarget.getAttribute("href")
+    if (href) navigate(decodeURIComponent(href))
+  }, [])
 
   // Prefetch adjacent siblings once the current file finishes loading
   const loadedPath = loaded?.path

@@ -1,5 +1,5 @@
 import type { RefObject } from "preact"
-import { type MutableRef, useCallback, useEffect, useRef } from "preact/hooks"
+import { useCallback, useEffect, useRef } from "preact/hooks"
 import { watchPrefix } from "./path"
 import type { WsEvent } from "./use-ws"
 import { useWS } from "./use-ws"
@@ -128,10 +128,10 @@ function scrollElementToRatio(
  */
 export function useEditorSyncState(
   path: string,
-  containerRef: RefObject<HTMLElement>,
+  containerRef: RefObject<HTMLElement | null>,
   onEditorEvent: EditorSyncCallback,
 ): {
-  editorRef: MutableRef<EditorState>
+  editorRef: RefObject<EditorState>
   consumeScroll: (findEl: (line: number) => HTMLElement | null) => void
 } {
   const editorRef = useRef<EditorState>({})
@@ -147,7 +147,9 @@ export function useEditorSyncState(
 
   // Scroll-fight prevention: suppress programmatic scroll while user scrolls.
   const userScrollingRef = useRef(false)
-  const scrollTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  )
   const programmaticScrollRef = useRef(false)
 
   const onUserScroll = useCallback(() => {

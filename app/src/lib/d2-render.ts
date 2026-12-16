@@ -5,7 +5,7 @@ import { getIsDark } from "./theme"
 
 /** Render a single D2 source string to SVG. Lazy-loads the WASM engine. */
 export async function renderD2(source: string): Promise<string> {
-  const { D2 } = await import("@terrastruct/d2")
+  const { D2 } = await import("@d2lang/d2")
   const d2 = new D2()
   const result = await d2.compile(source)
   const svg = await d2.render(result.diagram, {
@@ -18,7 +18,7 @@ export async function renderD2(source: string): Promise<string> {
 
 /**
  * Renders all `.d2-placeholder` elements inside `container` by
- * dynamically importing @terrastruct/d2 and calling compile/render.
+ * dynamically importing @d2lang/d2 and calling compile/render.
  * Runs entirely client-side via WASM — no external server needed.
  *
  * Viewport-visible placeholders render first; offscreen ones follow
@@ -29,7 +29,7 @@ export async function renderD2Blocks(container: HTMLElement): Promise<void> {
     container.querySelectorAll<HTMLElement>(".d2-placeholder")
   if (placeholders.length === 0) return
 
-  const { D2 } = await import("@terrastruct/d2")
+  const { D2 } = await import("@d2lang/d2")
   const d2 = new D2()
   const isDark = getIsDark()
 

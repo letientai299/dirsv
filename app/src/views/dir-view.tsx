@@ -1,4 +1,4 @@
-import type { JSX } from "preact"
+import type { TargetedMouseEvent } from "preact"
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { AppFooter } from "../components/app-footer"
 import { Toolbar } from "../components/toolbar"
@@ -155,7 +155,7 @@ export function DirView({
   // Stable SPA-navigation handler for anchor links: reads the target's own
   // href attribute so it stays reference-stable across rows and renders.
   const handleNavClick = useCallback(
-    (e: JSX.TargetedMouseEvent<HTMLAnchorElement>) => {
+    (e: TargetedMouseEvent<HTMLAnchorElement>) => {
       e.preventDefault()
       const href = e.currentTarget.getAttribute("href")
       if (href) onNavigate(decodeURIComponent(href))
