@@ -710,3 +710,72 @@ func TestHandleEditorPathCleaning(t *testing.T) {
 		t.Errorf("want cleaned path sub/nested.txt, got %q", got.Path)
 	}
 }
+
+func TestSingleFileD2Imports(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"all.d2":     "...@auth\n",
+		"auth.d2":    "users: { shape: sql-table }\n",
+		"doc.md":     "```d2\n...@auth\n```\n",
+		"secret.txt": "nope",
+	} {
+		if err := os.WriteFile(
+			filepath.Join(dir, name),
+			[]byte(body),
+			0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cases := []struct {
+		single   string
+		reqPath  string
+		wantCode int
+		wantCT   string
+	}{
+		{"all.d2", "/api/raw/all.d2", http.StatusOK, "text/plain"},
+		{"all.d2", "/api/raw/auth.d2", http.StatusOK, "text/plain"},
+		{"all.d2", "/api/raw/secret.txt", http.StatusNotFound, ""},
+		{"doc.md", "/api/raw/auth.d2", http.StatusOK, "text/plain"},
+		{"doc.md", "/api/raw/secret.txt", http.StatusNotFound, ""},
+		{"secret.txt", "/api/raw/auth.d2", http.StatusNotFound, ""},
+	}
+
+	for _, tc := range cases {
+		srv, err := New(dir, nil, nil, WithSingleFile(tc.single))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(srv.Close)
+
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			tc.reqPath,
+			nil,
+		)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+
+		if rec.Code != tc.wantCode {
+			t.Errorf(
+				"single=%s req=%s: want %d, got %d",
+				tc.single,
+				tc.reqPath,
+				tc.wantCode,
+				rec.Code,
+			)
+		}
+		if tc.wantCT != "" &&
+			!strings.HasPrefix(rec.Header().Get("Content-Type"), tc.wantCT) {
+			t.Errorf(
+				"single=%s req=%s: want ct %q, got %q",
+				tc.single,
+				tc.reqPath,
+				tc.wantCT,
+				rec.Header().Get("Content-Type"),
+			)
+		}
+	}
+}

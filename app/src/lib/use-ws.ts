@@ -37,7 +37,7 @@ type Listener = (ev: WsEvent) => void
  * Client-side prefix matching is kept as a safety net.
  */
 let ws: WebSocket | null = null
-const listeners = new Map<Listener, string>() // listener → watched prefix
+const listeners = new Map<Listener, string[]>() // listener → watched prefixes
 let teardownTimer: ReturnType<typeof setTimeout> | undefined
 let backoff = 0
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
@@ -59,6 +59,55 @@ export function matchesPath(prefix: string, path: string): boolean {
 
 const BACKOFF_BASE = 1000
 const BACKOFF_MAX = 30000
+// Server caps watch sets at 50 prefixes and 4096-byte frames.
+const MAX_WIRE_PREFIXES = 50
+const MAX_WIRE_BYTES = 3800
+const encoder = new TextEncoder()
+
+function pruneCovered(prefixes: Iterable<string>): string[] {
+  const unique = [...new Set(prefixes)]
+  if (unique.includes("")) return [""]
+  unique.sort()
+  const kept: string[] = []
+  for (const p of unique) {
+    if (kept.some((k) => p.startsWith(`${k}/`))) continue
+    kept.push(p)
+  }
+  return kept
+}
+
+function parentDir(p: string): string {
+  const idx = p.lastIndexOf("/")
+  return idx === -1 ? "" : p.slice(0, idx)
+}
+
+function wireBytes(prefixes: readonly string[]): number {
+  return encoder.encode(JSON.stringify({ watch: prefixes })).byteLength
+}
+
+/** Collapse prefixes to stay within server watch-count and frame limits. */
+export function compactWatchPrefixes(
+  prefixes: readonly string[],
+  maxCount = MAX_WIRE_PREFIXES,
+  maxBytes = MAX_WIRE_BYTES,
+): string[] {
+  let current = pruneCovered(prefixes)
+  while (
+    current.length > 0 &&
+    !(current.length === 1 && current[0] === "") &&
+    (current.length > maxCount || wireBytes(current) > maxBytes)
+  ) {
+    let maxDepth = -1
+    for (const p of current) {
+      const depth = p.split("/").length
+      if (depth > maxDepth) maxDepth = depth
+    }
+    current = pruneCovered(
+      current.map((p) => (p.split("/").length === maxDepth ? parentDir(p) : p)),
+    )
+  }
+  return current
+}
 
 function wsUrl(): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:"
@@ -67,7 +116,7 @@ function wsUrl(): string {
 
 function sendWatchList() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return
-  const prefixes = [...new Set(listeners.values())]
+  const prefixes = compactWatchPrefixes([...listeners.values()].flat())
   ws.send(JSON.stringify({ watch: prefixes }))
 }
 
@@ -81,8 +130,8 @@ function dispatch(batch: WsEvent[]) {
       closePath(ev.path)
       continue
     }
-    for (const [fn, prefix] of listeners) {
-      if (matchesPath(prefix, ev.path)) {
+    for (const [fn, prefixes] of listeners) {
+      if (prefixes.some((prefix) => matchesPath(prefix, ev.path))) {
         if (isFileEvent(ev)) reloads.set(fn, ev)
         else fn(ev)
       }
@@ -156,8 +205,14 @@ function teardownIfEmpty() {
   backoff = 0
 }
 
-function subscribe(prefix: string, fn: Listener) {
-  listeners.set(fn, normalizePath(prefix, "/").replace(/^\/|\/$/g, ""))
+function subscribe(prefixes: readonly string[], fn: Listener) {
+  const normalized = [
+    ...new Set(
+      prefixes.map((p) => normalizePath(p, "/").replace(/^\/|\/$/g, "")),
+    ),
+  ]
+  if (normalized.length === 0) return
+  listeners.set(fn, normalized)
   connect()
   sendWatchList()
 }
@@ -170,20 +225,27 @@ function unsubscribe(fn: Listener) {
   teardownTimer = setTimeout(teardownIfEmpty, 1000)
 }
 
-/**
- * Subscribes to WebSocket events for the given watch path.
- * Calls onEvent whenever a file system change is detected.
- * All hooks in the tab share a single WebSocket connection.
- */
-export function useWS(watchPath: string, onEvent: (ev: WsEvent) => void) {
+/** Subscribe to WebSocket events for multiple watch paths. */
+export function useWSMany(
+  watchPaths: readonly string[],
+  onEvent: (ev: WsEvent) => void,
+) {
   const onEventRef = useRef(onEvent)
   useEffect(() => {
     onEventRef.current = onEvent
   })
 
+  const key = watchPaths.length === 0 ? "" : `\x01${watchPaths.join("\0")}`
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key tracks watchPaths values
   useEffect(() => {
+    if (watchPaths.length === 0) return
     const fn: Listener = (ev) => onEventRef.current(ev)
-    subscribe(watchPath, fn)
+    subscribe(watchPaths, fn)
     return () => unsubscribe(fn)
-  }, [watchPath])
+  }, [key])
+}
+
+/** Subscribe to WebSocket events for a single watch path. */
+export function useWS(watchPath: string, onEvent: (ev: WsEvent) => void) {
+  useWSMany([watchPath], onEvent)
 }

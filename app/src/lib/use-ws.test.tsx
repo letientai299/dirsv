@@ -2,7 +2,14 @@ import { render } from "preact"
 import { act } from "preact/test-utils"
 import { afterEach, expect, it, vi } from "vitest"
 import { clearCache, getCached, prefetch } from "./content-cache"
-import { isFileEvent, matchesPath, useWS, type WsEvent } from "./use-ws"
+import {
+  compactWatchPrefixes,
+  isFileEvent,
+  matchesPath,
+  useWS,
+  useWSMany,
+  type WsEvent,
+} from "./use-ws"
 
 function Subscriber({
   onEvent: callback,
@@ -35,7 +42,7 @@ class Socket {
 const host = document.createElement("div")
 afterEach(async () => {
   await act(() => render(null, host))
-  await vi.runAllTimersAsync()
+  if (vi.isFakeTimers()) await vi.runAllTimersAsync()
   clearCache()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -82,4 +89,76 @@ it("invalidates before batching root events and refreshes on reconnect", async (
   expect(events[events.length - 1]?.type).toBe("refresh")
   expect(matchesPath("a.txt", "a.txt.bak")).toBe(false)
   expect(matchesPath("dir/a", "dir")).toBe(true)
+})
+
+function MultiSubscriber({
+  paths,
+  onEvent,
+}: {
+  paths: string[]
+  onEvent: (event: WsEvent) => void
+}) {
+  useWSMany(paths, onEvent)
+  return null
+}
+
+it("subscribes to multiple paths, deduplicates batch reloads, and skips empty", async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal("WebSocket", Socket)
+  const events: WsEvent[] = []
+  const onEvent = (e: WsEvent) => {
+    events.push(e)
+  }
+
+  await act(async () => {
+    render(<MultiSubscriber paths={[]} onEvent={onEvent} />, host)
+  })
+  expect(Socket.instances).toHaveLength(0)
+
+  await act(async () => {
+    render(
+      <MultiSubscriber
+        paths={["v2/auth.d2", "v2/authz.d2"]}
+        onEvent={onEvent}
+      />,
+      host,
+    )
+  })
+  const socket = Socket.instances[0]
+  if (!socket) throw new Error("Missing socket")
+  socket.onopen?.()
+  events.length = 0
+  expect(socket.send).toHaveBeenCalledWith(
+    JSON.stringify({ watch: ["v2/auth.d2", "v2/authz.d2"] }),
+  )
+
+  socket.emit({ type: "change", path: "v2/other.d2" })
+  socket.emit({ type: "change", path: "v2/auth.d2" })
+  socket.emit({ type: "change", path: "v2/authz.d2" })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20)
+  })
+  expect(events).toHaveLength(1)
+  expect(events[0]?.path).toBe("v2/authz.d2")
+})
+
+it("compacts covered prefixes and collapses deep paths to fit server limits", () => {
+  expect(compactWatchPrefixes(["a", "a-b", "a/c", "a/d/e"])).toEqual([
+    "a",
+    "a-b",
+  ])
+  expect(compactWatchPrefixes(["v2/auth.d2", ""])).toEqual([""])
+
+  const many = Array.from({ length: 60 }, (_, i) => `v2/sub/f${i}.d2`)
+  expect(compactWatchPrefixes(many)).toEqual(["v2/sub"])
+
+  const longPaths = Array.from(
+    { length: 40 },
+    (_, i) => `dir${i}/${"x".repeat(120)}.d2`,
+  )
+  const compacted = compactWatchPrefixes(longPaths)
+  expect(compacted.length).toBeLessThanOrEqual(50)
+  expect(
+    new TextEncoder().encode(JSON.stringify({ watch: compacted })).byteLength,
+  ).toBeLessThanOrEqual(3800)
 })

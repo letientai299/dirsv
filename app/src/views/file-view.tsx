@@ -58,8 +58,8 @@ function lazyDiagram(
   )
 }
 
-const D2View = lazyDiagram("D2", () =>
-  import("../lib/d2-render").then((m) => m.renderD2),
+const D2View = lazy(() =>
+  import("./d2-view").then((m) => ({ default: m.D2View })),
 )
 const DbmlView = lazyDiagram("DBML", () =>
   import("../lib/dbml-render").then((m) => m.renderDbml),
@@ -182,7 +182,7 @@ function renderFileContent(
   if (/\.d2$/i.test(path))
     return (
       <Suspense fallback={fallback}>
-        <D2View content={result.content} />
+        <D2View path={path} content={result.content} />
       </Suspense>
     )
   if (/\.dbml$/i.test(path))

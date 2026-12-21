@@ -349,6 +349,7 @@ var textMIME = map[string]string{
 	".mts":      "text/plain; charset=utf-8",
 	".cts":      "text/plain; charset=utf-8",
 	".sql":      "text/plain; charset=utf-8",
+	".d2":       "text/plain; charset=utf-8",
 	".dbml":     "text/plain; charset=utf-8",
 	".cast":     "text/plain; charset=utf-8",
 	".dot":      "text/plain; charset=utf-8",
@@ -578,9 +579,25 @@ func (s *Server) collectEntries(dirEntries []os.DirEntry) []Entry {
 	return entries
 }
 
+// Allow target file and imported .d2 files.
+func (s *Server) allowSingleFileRaw(reqPath string) bool {
+	if reqPath == s.singleFile {
+		return true
+	}
+	if !strings.EqualFold(filepath.Ext(reqPath), ".d2") {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(s.singleFile)) {
+	case ".d2", ".md", ".mdx", ".markdown", ".mdc":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 	reqPath := r.PathValue("path")
-	if s.singleFile != "" && reqPath != s.singleFile {
+	if s.singleFile != "" && !s.allowSingleFileRaw(reqPath) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}

@@ -25,6 +25,7 @@ import type { EditorState } from "../lib/use-editor-sync"
 import { useEditorSyncState } from "../lib/use-editor-sync"
 import type { FocusItem } from "../lib/use-focus-overlay"
 import { useFocusOverlay } from "../lib/use-focus-overlay"
+import { isFileEvent, useWSMany } from "../lib/use-ws"
 import "github-markdown-css/github-markdown.css"
 import "katex/dist/katex.min.css"
 import "remark-github-blockquote-alert/alert.css"
@@ -38,8 +39,19 @@ interface Props {
 }
 
 export function MarkdownView({ content, path, changedLinesRef }: Props) {
-  const [result, setResult] = useState<MarkdownResult | null>(null)
+  const [rendered, setRendered] = useState<{
+    path: string
+    result: MarkdownResult
+  } | null>(null)
+  const result = rendered?.result ?? null
+  const resultPath = rendered?.path ?? path
   const [error, setError] = useState<string | null>(null)
+  const [trackedD2, setTrackedD2] = useState<{ path: string; deps: string[] }>({
+    path,
+    deps: [],
+  })
+  const d2GenRef = useRef(0)
+  const d2Deps = trackedD2.path === resultPath ? trackedD2.deps : []
   const contentRef = useRef<HTMLElement>(null)
   const prevContentRef = useRef("")
   const prevPathRef = useRef("")
@@ -108,11 +120,11 @@ export function MarkdownView({ content, path, changedLinesRef }: Props) {
     renderPlain(content)
       .then((r) => {
         if (cancelled) return
-        setResult(r)
+        setRendered({ path, result: r })
         if (!r.needsHighlight) return
         return renderHighlighted(content)
           .then((highlighted) => {
-            if (!cancelled) setResult(highlighted)
+            if (!cancelled) setRendered({ path, result: highlighted })
           })
           .catch(() => {
             // Keep plain output when highlighting fails.
@@ -129,10 +141,10 @@ export function MarkdownView({ content, path, changedLinesRef }: Props) {
 
   // Update page title with the first h1 heading when available.
   useEffect(() => {
-    if (!result) return
-    const h1 = result.headings.find((h) => h.depth === 1)
-    document.title = h1 ? `${h1.text} - ${path}` : path
-  }, [result, path])
+    if (!rendered) return
+    const h1 = rendered.result.headings.find((h) => h.depth === 1)
+    document.title = h1 ? `${h1.text} - ${rendered.path}` : rendered.path
+  }, [rendered])
 
   // Patch the DOM incrementally instead of replacing innerHTML wholesale.
   // morphdom diffs old ↔ new and only touches changed nodes, preserving
@@ -140,21 +152,26 @@ export function MarkdownView({ content, path, changedLinesRef }: Props) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: changedLinesRef is a stable ref read imperatively
   useEffect(() => {
     const el = contentRef.current
-    if (!el || !result) return
+    if (!el || !rendered) return
 
     if (!el.hasChildNodes()) {
-      el.innerHTML = result.html
+      el.innerHTML = rendered.result.html
     } else {
-      patchDom(el, result.html)
+      patchDom(el, rendered.result.html)
       highlightChangedLines(el, liveReloadRef, changedLinesRef)
     }
 
-    rewriteMediaSrc(el, path)
+    rewriteMediaSrc(el, rendered.path)
     void renderKatexBlocks(el)
     void renderMermaidBlocks(el)
     renderPlantumlBlocks(el)
     void renderGraphvizBlocks(el)
-    void renderD2Blocks(el)
+    const d2Gen = ++d2GenRef.current
+    const isD2Stale = () => d2GenRef.current !== d2Gen
+    const docPath = rendered.path
+    void renderD2Blocks(el, docPath, isD2Stale).then((deps) => {
+      if (!isD2Stale()) setTrackedD2({ path: docPath, deps })
+    })
     void renderDbmlBlocks(el)
     injectFigureToolbars(el)
 
@@ -168,7 +185,10 @@ export function MarkdownView({ content, path, changedLinesRef }: Props) {
         scrolledHashRef.current = hash
       }
     }
-  }, [result, path])
+    return () => {
+      d2GenRef.current++
+    }
+  }, [rendered])
 
   // Re-render mermaid diagrams when the user toggles the colour scheme.
   // Mermaid has built-in dark/default themes. Graphviz and PlantUML use
@@ -180,6 +200,23 @@ export function MarkdownView({ content, path, changedLinesRef }: Props) {
 
   const renderingRef = useRef(false)
 
+  const reRenderD2 = useCallback(async () => {
+    const el = contentRef.current
+    if (!el) return
+    const d2Gen = ++d2GenRef.current
+    const isD2Stale = () => d2GenRef.current !== d2Gen
+    resetRendered(el, "d2")
+    const deps = await renderD2Blocks(el, resultPath, isD2Stale)
+    if (isD2Stale()) return
+    setTrackedD2({ path: resultPath, deps })
+    const { items } = collectFocusItems(el)
+    focus.updateItems(items)
+  }, [focus, resultPath])
+
+  useWSMany(d2Deps, (ev) => {
+    if (isFileEvent(ev)) void reRenderD2()
+  })
+
   const reRenderDiagrams = useCallback(async () => {
     if (renderingRef.current) return
     renderingRef.current = true
@@ -188,17 +225,25 @@ export function MarkdownView({ content, path, changedLinesRef }: Props) {
       renderingRef.current = false
       return
     }
+    const d2Gen = ++d2GenRef.current
+    const isD2Stale = () => d2GenRef.current !== d2Gen
     resetRendered(el, "mermaid")
     resetRendered(el, "d2")
     try {
-      await Promise.all([renderMermaidBlocks(el), renderD2Blocks(el)])
+      const [, deps] = await Promise.all([
+        renderMermaidBlocks(el),
+        renderD2Blocks(el, resultPath, isD2Stale),
+      ])
+      if (!isD2Stale()) setTrackedD2({ path: resultPath, deps })
     } finally {
       renderingRef.current = false
     }
     // updateItems is a no-op when overlay is closed (state null → null).
-    const { items } = collectFocusItems(el)
-    focus.updateItems(items)
-  }, [focus])
+    if (!isD2Stale()) {
+      const { items } = collectFocusItems(el)
+      focus.updateItems(items)
+    }
+  }, [focus, resultPath])
 
   useEffect(() => {
     const onThemeChange = () => void reRenderDiagrams()
