@@ -67,7 +67,7 @@ function applyEditorHighlights(
 }
 
 export function CodeView({ path, content, changedLinesRef }: Props) {
-  const lang = langFromPath(path) ?? "text"
+  const lang = langFromPath(path, content) ?? "text"
   const html = useShiki(content, lang)
   const containerRef = useRef<HTMLDivElement>(null)
   // Snapshot changed lines when content updates so they survive until Shiki

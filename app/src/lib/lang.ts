@@ -169,6 +169,7 @@ const extMap: Record<string, string> = {
   graphql: "graphql",
   gql: "graphql",
   tsp: "typespec",
+  tla: "tla",
 
   // SQL
   sql: "sql",
@@ -239,11 +240,37 @@ export const langAlias: Record<string, string> = {
   tmux: "shellscript",
 }
 
+function isTlcConfig(content: string): boolean {
+  const trivia = /\s+|\\\*[^\r\n]*|\(\*/y
+  const delimiters = /\(\*|\*\)/g
+  let offset = 0
+  while (offset < content.length) {
+    trivia.lastIndex = offset
+    const match = trivia.exec(content)
+    if (!match) break
+    offset = trivia.lastIndex
+    if (match[0] !== "(*") continue
+
+    let depth = 1
+    delimiters.lastIndex = offset
+    while (depth > 0) {
+      const delimiter = delimiters.exec(content)
+      if (!delimiter) return false
+      depth += delimiter[0] === "(*" ? 1 : -1
+    }
+    offset = delimiters.lastIndex
+  }
+
+  return /^(?:SPECIFICATION|INVARIANTS?|PROPERT(?:Y|IES)|CONSTANTS?|INIT|NEXT|SYMMETRY|CONSTRAINTS?|ACTION_CONSTRAINTS?|VIEW|CHECK_DEADLOCK|POSTCONDITIONS?|ALIAS|_PERIODIC|_RL_REWARD|_POSSIBLE)(?=\s|\\\*|\(\*|$)(?!\s*[=:])/.test(
+    content.slice(offset),
+  )
+}
+
 /**
  * Detect a Shiki language ID from a file path.
  * Returns undefined when no match is found (caller should fall back to plaintext).
  */
-export function langFromPath(path: string): string | undefined {
+export function langFromPath(path: string, content = ""): string | undefined {
   const basename = path.split("/").pop() ?? path
 
   // Check exact filename first (Makefile, Dockerfile, etc.)
@@ -259,6 +286,8 @@ export function langFromPath(path: string): string | undefined {
   const ext = basename.includes(".")
     ? basename.split(".").pop()?.toLowerCase()
     : undefined
+
+  if (ext === "cfg" && isTlcConfig(content)) return "tlc"
 
   return ext ? extMap[ext] : undefined
 }

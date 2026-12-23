@@ -225,9 +225,11 @@ async function buildHighlighted(format: Format): Promise<AnyProcessor> {
   const [
     { default: rehypeShiki },
     { rehypeShikiCachedPre, rehypeShikiCachedPost },
+    { TLA_LANGUAGES },
   ] = await Promise.all([
     import("@shikijs/rehype"),
     import("./rehype-shiki-cached"),
+    import("./tla-shiki"),
   ])
   return applyFinalPlugins(
     builders[format](unified())
@@ -236,7 +238,7 @@ async function buildHighlighted(format: Format): Promise<AnyProcessor> {
       .use(rehypeShiki, {
         themes: { light: SHIKI_THEMES.light, dark: SHIKI_THEMES.dark },
         defaultColor: false,
-        langs: [],
+        langs: TLA_LANGUAGES,
         lazy: true,
         fallbackLanguage: "text",
         transformers: [codeMetaTransformer],

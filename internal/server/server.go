@@ -344,6 +344,7 @@ var textMIME = map[string]string{
 	".pyi":      "text/plain; charset=utf-8",
 	".typ":      "text/plain; charset=utf-8",
 	".tsp":      "text/plain; charset=utf-8",
+	".tla":      "text/plain; charset=utf-8",
 	".ts":       "text/plain; charset=utf-8",
 	".tsx":      "text/plain; charset=utf-8",
 	".mts":      "text/plain; charset=utf-8",

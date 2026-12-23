@@ -248,6 +248,8 @@ func TestRawSourceMappings(t *testing.T) {
 		"types.pyi",
 		"main.tsp",
 		"main.TSP",
+		"Authz.tla",
+		"Authz.TLA",
 	}
 	for _, name := range names {
 		if err := os.WriteFile(

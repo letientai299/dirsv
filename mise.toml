@@ -30,6 +30,7 @@ dir = "app"
 run = ["bun install", "bun run build"]
 sources = [
   "src/**/*",
+  "public/**/*",
   "index.html",
   "vite.config.ts",
   "tsconfig.json",
