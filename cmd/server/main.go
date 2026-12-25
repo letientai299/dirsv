@@ -169,7 +169,7 @@ func main() {
 			if marshalErr != nil {
 				return
 			}
-			w.BroadcastEditor(data, ev.Path)
+			w.BroadcastEditor(string(ev.Type), data, ev.Path)
 		}),
 	)
 

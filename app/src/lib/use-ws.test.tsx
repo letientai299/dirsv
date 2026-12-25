@@ -131,7 +131,7 @@ it("subscribes to multiple paths, deduplicates batch reloads, and skips empty", 
   socket.onopen?.()
   events.length = 0
   expect(socket.send).toHaveBeenCalledWith(
-    JSON.stringify({ watch: ["v2/auth.d2", "v2/authz.d2"] }),
+    JSON.stringify({ watch: ["v2/auth.d2", "v2/authz.d2"], active: "" }),
   )
 
   socket.emit({ type: "change", path: "v2/other.d2" })

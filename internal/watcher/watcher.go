@@ -60,16 +60,20 @@ type Event struct {
 
 // watchMsg is the JSON message clients send to update their watch set.
 type watchMsg struct {
-	Watch []string `json:"watch"`
+	Watch  []string `json:"watch"`
+	Active *string  `json:"active,omitempty"`
 }
 
 // wsClient tracks a single WebSocket subscriber and the set of path
 // prefixes it cares about. Prefixes are updated dynamically via
 // messages on the socket without reconnecting.
 type wsClient struct {
-	ch       chan []byte
-	mu       sync.RWMutex
-	prefixes []string
+	ch        chan []byte // reliable events: fs changes, close, clear
+	editorCh  chan []byte // cap-1 latest-wins slot: cursor, selection, scroll
+	mu        sync.RWMutex
+	prefixes  []string
+	hasActive bool
+	active    string
 }
 
 // Watcher watches a directory tree and broadcasts changes to WebSocket subscribers.
@@ -94,6 +98,9 @@ type Watcher struct {
 
 	cacheMu sync.RWMutex
 	cache   map[string][]string // rel path → previous lines
+
+	editorMu    sync.RWMutex
+	editorState map[string][]byte // rel path → latest transient editor event JSON
 }
 
 // Option configures a Watcher.
@@ -152,6 +159,7 @@ func New(root string, opts ...Option) (*Watcher, error) {
 		watchRequests: make(chan struct{}, 1),
 		changes:       make(chan Event, 256),
 		cache:         make(map[string][]string),
+		editorState:   make(map[string][]byte),
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -709,12 +717,102 @@ func (w *Watcher) fanOut(ev Event) {
 		colorDim, notified, colorReset)
 }
 
+// matchesEditorClient reports whether a client should receive an editor event
+// for evPath. Clients that declare an active path only receive exact matches;
+// legacy clients without active fall back to prefix matching.
+func matchesEditorClient(c *wsClient, evPath string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.hasActive {
+		return c.active == evPath
+	}
+	if len(c.prefixes) == 0 {
+		return true
+	}
+	for _, prefix := range c.prefixes {
+		if relatedPath(prefix, evPath) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTransientEditorEvent(evType string) bool {
+	return evType == "cursor" || evType == "selection" || evType == "scroll"
+}
+
+// sendTransient delivers a latest-wins transient frame without blocking or
+// consuming reliable channel capacity.
+func (c *wsClient) sendTransient(data []byte) bool {
+	select {
+	case c.editorCh <- data:
+		return true
+	default:
+		select {
+		case <-c.editorCh:
+		default:
+		}
+		select {
+		case c.editorCh <- data:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+const maxEditorStateEntries = 256
+
 // BroadcastEditor forwards a pre-marshaled editor event to matching
-// WebSocket clients. The evPath is the cleaned event path used for
-// prefix filtering — callers should pass it directly to avoid an
-// extra unmarshal.
-func (w *Watcher) BroadcastEditor(data []byte, evPath string) {
-	notified := w.sendToClients(data, evPath)
+// WebSocket clients. Transient events (cursor, selection, scroll) are cached
+// per path for replay on subscribe and delivered over the latest-wins channel;
+// control events (clear, close) use the reliable channel.
+func (w *Watcher) BroadcastEditor(evType string, data []byte, evPath string) {
+	transient := isTransientEditorEvent(evType)
+	if transient {
+		w.editorMu.Lock()
+		_, exists := w.editorState[evPath]
+		if !exists && len(w.editorState) >= maxEditorStateEntries {
+			for k := range w.editorState {
+				delete(w.editorState, k)
+				break
+			}
+		}
+		w.editorState[evPath] = data
+		w.editorMu.Unlock()
+	} else if evType == "clear" {
+		w.editorMu.Lock()
+		delete(w.editorState, evPath)
+		w.editorMu.Unlock()
+	}
+
+	w.mu.RLock()
+	var notified int
+	for c := range w.clients {
+		if !matchesEditorClient(c, evPath) {
+			continue
+		}
+		if transient {
+			if c.sendTransient(data) {
+				notified++
+			}
+			continue
+		}
+		if evType == "clear" {
+			// Drop any queued transient frame so clear is not followed by stale highlight.
+			select {
+			case <-c.editorCh:
+			default:
+			}
+		}
+		select {
+		case c.ch <- data:
+			notified++
+		default:
+		}
+	}
+	w.mu.RUnlock()
+
 	w.logf("%s%-10s%s %s %s→ %d client(s)%s",
 		colorCyan, "editor", colorReset, evPath,
 		colorDim, notified, colorReset)
@@ -732,7 +830,10 @@ func (w *Watcher) subscribe() (*wsClient, error) {
 		w.mu.Unlock()
 		return nil, errTooManyClients
 	}
-	c := &wsClient{ch: make(chan []byte, 16)}
+	c := &wsClient{
+		ch:       make(chan []byte, 64),
+		editorCh: make(chan []byte, 1),
+	}
 	w.clients[c] = struct{}{}
 	w.mu.Unlock()
 	return c, nil
@@ -743,7 +844,6 @@ func (w *Watcher) unsubscribe(c *wsClient) {
 	delete(w.clients, c)
 	w.requestWatches()
 	w.mu.Unlock()
-	close(c.ch)
 }
 
 func relatedPath(a, b string) bool {
@@ -799,6 +899,16 @@ func (w *Watcher) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	go w.readLoop(readCtx, readCancel, conn, c, clientID)
 
 	for {
+		// Prioritize reliable events (fs changes, close, clear) over transient cursor frames.
+		select {
+		case data := <-c.ch:
+			if err := conn.Write(readCtx, websocket.MessageText, data); err != nil {
+				return
+			}
+			continue
+		default:
+		}
+
 		select {
 		case <-readCtx.Done():
 			return
@@ -806,6 +916,10 @@ func (w *Watcher) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			_ = conn.Close(websocket.StatusGoingAway, "server shutting down")
 			return
 		case data := <-c.ch:
+			if err := conn.Write(readCtx, websocket.MessageText, data); err != nil {
+				return
+			}
+		case data := <-c.editorCh:
 			if err := conn.Write(readCtx, websocket.MessageText, data); err != nil {
 				return
 			}
@@ -841,12 +955,41 @@ func (w *Watcher) readLoop(
 			cleaned = cleaned[:maxWatchPrefixes]
 		}
 
+		var hasActive bool
+		var active string
+		if msg.Active != nil {
+			hasActive = true
+			active = CleanWatchPath(*msg.Active)
+		}
+
 		w.mu.Lock()
 		c.mu.Lock()
+		activeChanged := hasActive && (!c.hasActive || c.active != active)
 		c.prefixes = cleaned
+		c.hasActive = hasActive
+		c.active = active
 		c.mu.Unlock()
 		w.requestWatches()
 		w.mu.Unlock()
+
+		// Replay cached editor state once when active path changes.
+		if activeChanged {
+			select {
+			case <-c.editorCh:
+			default:
+			}
+			if active != "" {
+				w.editorMu.RLock()
+				cached := w.editorState[active]
+				w.editorMu.RUnlock()
+				if cached != nil {
+					select {
+					case c.editorCh <- cached:
+					default:
+					}
+				}
+			}
+		}
 
 		w.logf("%s%-10s%s %s %swatching %v%s",
 			colorCyan, "watch-set", colorReset,

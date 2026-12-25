@@ -114,10 +114,29 @@ function wsUrl(): string {
   return `${proto}//${location.host}/api/events`
 }
 
+function currentPath(): string {
+  return normalizePath(decodeURIComponent(location.pathname), "/").replace(
+    /^\/|\/$/g,
+    "",
+  )
+}
+
 function sendWatchList() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return
-  const prefixes = compactWatchPrefixes([...listeners.values()].flat())
-  ws.send(JSON.stringify({ watch: prefixes }))
+  const active = currentPath()
+  const activeBytes = encoder.encode(JSON.stringify(active)).byteLength + 10
+  const maxBytes = Math.max(16, MAX_WIRE_BYTES - activeBytes)
+  const prefixes = compactWatchPrefixes(
+    [...listeners.values()].flat(),
+    MAX_WIRE_PREFIXES,
+    maxBytes,
+  )
+  const payload = JSON.stringify({ watch: prefixes, active })
+  if (encoder.encode(payload).byteLength <= 4096) {
+    ws.send(payload)
+  } else {
+    ws.send(JSON.stringify({ watch: prefixes }))
+  }
 }
 
 function dispatch(batch: WsEvent[]) {
@@ -137,11 +156,7 @@ function dispatch(batch: WsEvent[]) {
 }
 
 function closePath(path: string) {
-  const current = normalizePath(
-    decodeURIComponent(location.pathname),
-    "/",
-  ).replace(/^\/|\/$/g, "")
-  if (current === path) window.close()
+  if (currentPath() === path) window.close()
 }
 
 function connect() {

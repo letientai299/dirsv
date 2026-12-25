@@ -704,6 +704,71 @@ func TestHandleEditorWS(t *testing.T) {
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
+func TestHandleEditorWSDisconnectClearsActivePaths(t *testing.T) {
+	var events []EditorEvent
+	var mu sync.Mutex
+	clearDone := make(chan struct{}, 4)
+
+	dir := setupTestDir(t)
+	srv, err := New(dir, nil, nil, WithEditorCallback(func(ev EditorEvent) {
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+		if ev.Type == EventClear {
+			clearDone <- struct{}{}
+		}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/editor/ws"
+	conn, resp, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+
+	for _, msg := range []string{
+		`{"type":"cursor","path":"a.md","line":1}`,
+		`{"type":"cursor","path":"b.md","line":2}`,
+		`{"type":"clear","path":"b.md"}`,
+	} {
+		if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-clearDone // wait for explicit b.md clear
+
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+
+	select {
+	case <-clearDone:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for disconnect clear")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	var clears []string
+	for _, ev := range events {
+		if ev.Type == EventClear {
+			clears = append(clears, ev.Path)
+		}
+	}
+	if len(clears) != 2 || clears[0] != "b.md" || clears[1] != "a.md" {
+		t.Fatalf("want clears [b.md a.md], got %v", clears)
+	}
+}
+
 func TestHandleEditorPathCleaning(t *testing.T) {
 	var got EditorEvent
 	dir := setupTestDir(t)

@@ -288,6 +288,16 @@ func (s *Server) handleEditorWS(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(4096)
 
+	activePaths := make(map[string]struct{})
+	defer func() {
+		if s.editorCallback == nil {
+			return
+		}
+		for p := range activePaths {
+			s.editorCallback(EditorEvent{Type: EventClear, Path: p})
+		}
+	}()
+
 	ctx := r.Context()
 	for {
 		_, data, err := conn.Read(ctx)
@@ -300,6 +310,12 @@ func (s *Server) handleEditorWS(w http.ResponseWriter, r *http.Request) {
 		}
 		if !normalizeEditorEvent(&ev) {
 			continue
+		}
+		switch ev.Type {
+		case EventCursor, EventSelection, EventScroll:
+			activePaths[ev.Path] = struct{}{}
+		case EventClear:
+			delete(activePaths, ev.Path)
 		}
 		if s.editorCallback != nil {
 			s.editorCallback(ev)
