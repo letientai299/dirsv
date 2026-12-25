@@ -598,6 +598,12 @@ func TestHandleEditor(t *testing.T) {
 			wantCB:   true,
 		},
 		{
+			name:     "valid close root",
+			body:     `{"type":"close","path":"/"}`,
+			wantCode: http.StatusNoContent,
+			wantCB:   true,
+		},
+		{
 			name:     "close without path",
 			body:     `{"type":"close"}`,
 			wantCode: http.StatusBadRequest,
@@ -710,6 +716,10 @@ func TestHandleEditorPathCleaning(t *testing.T) {
 	postEditor(srv, `{"type":"cursor","path":"./sub/../sub/nested.txt","line":1}`)
 	if got.Path != "sub/nested.txt" {
 		t.Errorf("want cleaned path sub/nested.txt, got %q", got.Path)
+	}
+	postEditor(srv, `{"type":"close","path":"/"}`)
+	if got.Path != "" {
+		t.Errorf("want cleaned root path \"\", got %q", got.Path)
 	}
 }
 

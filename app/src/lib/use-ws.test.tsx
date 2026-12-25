@@ -45,7 +45,9 @@ afterEach(async () => {
   if (vi.isFakeTimers()) await vi.runAllTimersAsync()
   clearCache()
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  history.replaceState({}, "", "/")
   Socket.instances = []
 })
 
@@ -161,4 +163,36 @@ it("compacts covered prefixes and collapses deep paths to fit server limits", ()
   expect(
     new TextEncoder().encode(JSON.stringify({ watch: compacted })).byteLength,
   ).toBeLessThanOrEqual(3800)
+})
+
+it("handles close synchronously without waiting for requestAnimationFrame", async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal("WebSocket", Socket)
+  const closeSpy = vi.spyOn(window, "close").mockImplementation(vi.fn())
+  const rafSpy = vi.spyOn(window, "requestAnimationFrame")
+  const onEvent = vi.fn()
+  history.replaceState({}, "", "/README.md")
+
+  await act(async () => {
+    render(<Subscriber onEvent={onEvent} />, host)
+  })
+  const socket = Socket.instances[0]
+  if (!socket) throw new Error("Missing socket")
+  socket.onopen?.()
+
+  socket.emit({ type: "close", path: "other.md" })
+  expect(closeSpy).not.toHaveBeenCalled()
+  expect(rafSpy).not.toHaveBeenCalled()
+
+  socket.emit({ type: "close", path: "README.md" })
+  expect(closeSpy).toHaveBeenCalledTimes(1)
+  expect(rafSpy).not.toHaveBeenCalled()
+
+  history.replaceState({}, "", "/docs/")
+  socket.emit({ type: "close", path: "docs" })
+  expect(closeSpy).toHaveBeenCalledTimes(2)
+
+  history.replaceState({}, "", "/")
+  socket.emit({ type: "close", path: "" })
+  expect(closeSpy).toHaveBeenCalledTimes(3)
 })

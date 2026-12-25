@@ -126,10 +126,6 @@ function dispatch(batch: WsEvent[]) {
     invalidateTree(`/${ev.path}`)
   })
   for (const ev of batch) {
-    if (ev.type === "close") {
-      closePath(ev.path)
-      continue
-    }
     for (const [fn, prefixes] of listeners) {
       if (prefixes.some((prefix) => matchesPath(prefix, ev.path))) {
         if (isFileEvent(ev)) reloads.set(fn, ev)
@@ -144,7 +140,7 @@ function closePath(path: string) {
   const current = normalizePath(
     decodeURIComponent(location.pathname),
     "/",
-  ).replace(/^\//, "")
+  ).replace(/^\/|\/$/g, "")
   if (current === path) window.close()
 }
 
@@ -166,11 +162,18 @@ function connect() {
   }
 
   socket.onmessage = (msg) => {
+    let ev: WsEvent
     try {
-      pending.push(JSON.parse(msg.data))
+      ev = JSON.parse(msg.data)
     } catch {
       return
     }
+    // Background tabs pause rAF; handle close immediately.
+    if (ev.type === "close") {
+      closePath(ev.path)
+      return
+    }
+    pending.push(ev)
     if (!rafId) {
       rafId = requestAnimationFrame(() => {
         rafId = 0
