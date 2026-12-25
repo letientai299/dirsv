@@ -42,6 +42,7 @@ func main() {
 	)
 	dev := flag.Bool("dev", false, "proxy frontend to Vite dev server")
 	noOpen := flag.Bool("no-open", false, "don't auto-open browser")
+	quiet := flag.BoolP("quiet", "q", false, "suppress HTTP access logs")
 	debug := flag.BoolP("debug", "d", false, "enable verbose watcher logs")
 	highlightMs := flag.Int(
 		"highlight-ms",
@@ -190,7 +191,9 @@ func main() {
 	// 3. Gzip — compresses responses for remote clients
 	handler = middleware.Gzip(handler)
 	handler = middleware.RateLimit(50, 100, *trustedProxy)(handler)
-	handler = middleware.AccessLog(handler)
+	if !*quiet {
+		handler = middleware.AccessLog(handler)
+	}
 
 	var ln net.Listener
 	if portExplicit {

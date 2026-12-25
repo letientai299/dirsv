@@ -45,19 +45,33 @@ function viewportRatio(
 }
 
 /** Derive the scroll target from an editor state update. */
-function scrollTargetFromState(state: EditorState): ScrollTarget | null {
+export function scrollTargetFromState(
+  state: EditorState,
+  prev?: EditorState,
+): ScrollTarget | null {
+  const viewportShifted =
+    prev?.scroll != null &&
+    state.scroll != null &&
+    prev.scroll.topLine !== state.scroll.topLine
+
   switch (state.trigger) {
-    case "cursor":
+    case "cursor": {
       if (!state.cursor) return null
+      const exact = viewportShifted && prev?.cursor?.line === state.cursor.line
       return {
         line: state.cursor.line,
         ratio: viewportRatio(state.cursor.line, state.scroll),
-        exact: false,
+        exact,
       }
+    }
     case "selection": {
       if (!state.selection) return null
       const line = Math.min(state.selection.startLine, state.selection.endLine)
-      return { line, ratio: viewportRatio(line, state.scroll), exact: false }
+      const exact =
+        viewportShifted &&
+        prev?.selection?.startLine === state.selection.startLine &&
+        prev?.selection?.endLine === state.selection.endLine
+      return { line, ratio: viewportRatio(line, state.scroll), exact }
     }
     case "scroll":
       // Pure scroll event — reposition to exact ratio.
@@ -139,9 +153,16 @@ export function useEditorSyncState(
   const onEditorEventRef = useRef(onEditorEvent)
   onEditorEventRef.current = onEditorEvent
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: path triggers reset intentionally
+  useEffect(() => {
+    editorRef.current = {}
+    scrollTargetRef.current = null
+  }, [path])
+
   useEditorSync(watchPrefix(path), (state) => {
+    const prev = editorRef.current
     editorRef.current = state
-    scrollTargetRef.current = scrollTargetFromState(state)
+    scrollTargetRef.current = scrollTargetFromState(state, prev)
     onEditorEventRef.current(state)
   })
 

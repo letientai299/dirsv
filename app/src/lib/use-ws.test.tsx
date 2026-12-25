@@ -196,3 +196,43 @@ it("handles close synchronously without waiting for requestAnimationFrame", asyn
   socket.emit({ type: "close", path: "" })
   expect(closeSpy).toHaveBeenCalledTimes(3)
 })
+
+it("replays the latest editor event to lazy-mounted subscribers", async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal("WebSocket", Socket)
+  history.replaceState({}, "", "/README.md")
+  const first = vi.fn()
+  const late = vi.fn()
+
+  await act(async () => {
+    render(<MultiSubscriber paths={["README.md"]} onEvent={first} />, host)
+  })
+  const socket = Socket.instances[0]
+  if (!socket) throw new Error("Missing socket")
+  socket.onopen?.()
+
+  socket.emit({ type: "cursor", path: "README.md", line: 20 })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20)
+  })
+  expect(first).toHaveBeenCalledWith({
+    type: "cursor",
+    path: "README.md",
+    line: 20,
+  })
+
+  await act(async () => {
+    render(
+      <>
+        <MultiSubscriber paths={["README.md"]} onEvent={first} />
+        <MultiSubscriber paths={["README.md"]} onEvent={late} />
+      </>,
+      host,
+    )
+  })
+  expect(late).toHaveBeenCalledWith({
+    type: "cursor",
+    path: "README.md",
+    line: 20,
+  })
+})

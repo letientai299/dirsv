@@ -38,6 +38,7 @@ type Listener = (ev: WsEvent) => void
  */
 let ws: WebSocket | null = null
 const listeners = new Map<Listener, string[]>() // listener → watched prefixes
+let lastEditorEvent: WsEvent | null = null
 let teardownTimer: ReturnType<typeof setTimeout> | undefined
 let backoff = 0
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
@@ -45,6 +46,10 @@ let connected = false
 
 export function isFileEvent(ev: WsEvent): boolean {
   return ["change", "create", "delete", "rename", "refresh"].includes(ev.type)
+}
+
+function isTransientEditorEvent(ev: WsEvent): boolean {
+  return ev.type === "cursor" || ev.type === "selection" || ev.type === "scroll"
 }
 
 export function matchesPath(prefix: string, path: string): boolean {
@@ -145,6 +150,8 @@ function dispatch(batch: WsEvent[]) {
     invalidateTree(`/${ev.path}`)
   })
   for (const ev of batch) {
+    if (isTransientEditorEvent(ev)) lastEditorEvent = ev
+    else if (ev.type === "clear") lastEditorEvent = null
     for (const [fn, prefixes] of listeners) {
       if (prefixes.some((prefix) => matchesPath(prefix, ev.path))) {
         if (isFileEvent(ev)) reloads.set(fn, ev)
@@ -221,6 +228,7 @@ function teardownIfEmpty() {
   ws?.close()
   ws = null
   backoff = 0
+  lastEditorEvent = null
 }
 
 function subscribe(prefixes: readonly string[], fn: Listener) {
@@ -233,6 +241,15 @@ function subscribe(prefixes: readonly string[], fn: Listener) {
   listeners.set(fn, normalized)
   connect()
   sendWatchList()
+  // Replay latest editor event for lazy-mounted views (e.g., MarkdownView).
+  const replay = lastEditorEvent
+  if (
+    replay &&
+    replay.path === currentPath() &&
+    normalized.some((prefix) => matchesPath(prefix, replay.path))
+  ) {
+    fn(replay)
+  }
 }
 
 function unsubscribe(fn: Listener) {
